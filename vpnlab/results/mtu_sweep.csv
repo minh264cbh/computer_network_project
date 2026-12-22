@@ -1,0 +1,13 @@
+scenario,payload_size,inner_ip_len,df_pass,icmp_frag_needed_mtu
+baseline,1472,1500,yes,
+baseline,1420,1448,yes,
+baseline,1392,1420,yes,
+baseline,1372,1400,yes,
+wg,1472,1500,no,1420
+wg,1420,1448,no,1420
+wg,1392,1420,yes,
+wg,1372,1400,yes,
+ipsec,1472,1500,no,1446
+ipsec,1420,1448,no,1446
+ipsec,1392,1420,yes,
+ipsec,1372,1400,yes,

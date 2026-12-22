@@ -1,0 +1,14 @@
+======================================================================
+[EXP-4] MTU, PMTUD & TCP MSS CLAMPING REPORT
+======================================================================
+1) PMTUD Verification (captures/mtu_pmtud_icmp.pcap):
+   ICMP Type 3 Code 4 Next-Hop MTU captured = 1420 (expected: 1420)
+
+2) MTU Black Hole Simulation (ICMP Frag-Needed DROPPED on gwA):
+   Small ping (56B)        : PASS
+   TCP SYN MSS (before)    : 1460 bytes (expected: 1460)
+   TCP iperf3 throughput   : 0.00 Mbps (retransmits=4) -> STALLED
+
+3) After Enabling TCP MSS Clamping (--clamp-mss-to-pmtu on gwA):
+   TCP SYN MSS (after)     : 1380 bytes (expected: 1380 = 1420 - 40)
+   TCP iperf3 throughput   : 655.28 Mbps (retransmits=39) -> RECOVERED

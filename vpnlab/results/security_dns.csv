@@ -1,0 +1,8 @@
+test_name,vpn,expected,observed,pass
+7A_stealth_scan,wg,0_replies,0_replies,yes
+7C_antispoof_acl,wg,blocked,blocked_yes,yes
+7D_dns_split_leak,wg-split,gt_0_leaks,3_leaks,yes
+7D_dns_tunnelled,wg-tunnel,0_leaks,0_leaks,yes
+7A_stealth_scan,ipsec,gt_0_replies,2_replies,yes
+7B_live_rekey_pfs,ipsec,spi_rotated_ping_ok,ping_yes,yes
+7C_antispoof_acl,ipsec,blocked,blocked_yes,yes

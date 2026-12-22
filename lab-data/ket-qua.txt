@@ -1,3 +1,0 @@
-khong-vpn | 24045 Mbit/s | RTT 0.066 ms | 2026-12-17 11:48:12
-wireguard | 2668 Mbit/s | RTT 0.236 ms | 2026-12-17 11:59:05
-ipsec | 1645 Mbit/s | RTT 0.079 ms | 2026-12-17 12:09:23

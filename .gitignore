@@ -1,0 +1,14 @@
+# Large packet captures and archives
+*.pcap
+*.pcapng
+*.zip
+
+# Python & LaTeX build artifacts
+__pycache__/
+*.pyc
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.toc

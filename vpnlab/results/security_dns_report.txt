@@ -1,0 +1,19 @@
+======================================================================
+[EXP-7] PRACTICAL SECURITY MECHANICS & DNS LEAK REPORT
+======================================================================
+7A) Stealth / Port Scan:
+    - WireGuard (UDP 51820): 0 replies (expected 0 -> silent/stealth)
+    - IPsec IKEv2 (UDP 500): 2 replies (expected > 0 -> responds to probes)
+
+7B) Live Rekey / PFS (IPsec swanctl --rekey):
+    - SPI before : 0xc34ec87a 0xc6e55cae
+    - SPI after  : 0xc240454c 0xc09485ee 0xc6e55cae
+    - Connectivity after rekey: yes
+
+7C) Anti-Spoofing ACL (Spoofed source IP 10.99.0.2 -> 10.2.0.2):
+    - WireGuard AllowedIPs blocked : yes
+    - IPsec SPD Selector blocked   : yes
+
+7D) DNS Leak (Lec. 9 — UDP Port 53 query for vpnlab.hust.test):
+    - Split-Tunnel (query to inet 203.0.113.254:53): 3 plaintext DNS packets on inet
+    - Tunnelled DNS (query to hostB 10.2.0.2:53)   : 0 plaintext DNS packets on inet

@@ -1,0 +1,641 @@
+% =====================================================================
+%  Slide thuyết trình: Virtual Private Networks – WireGuard và IPsec
+%  (Network-Centric + Full Crypto Edition)
+%
+%  Biên dịch trên Overleaf (Menu > Compiler: XeLaTeX hoặc pdfLaTeX).
+%  Đặt thư mục charts/ (chứa 01..04_*.png từ vpnlab/results/charts/)
+%  cạnh file này khi upload lên Overleaf.
+% =====================================================================
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T5]{fontenc}
+  \usepackage[utf8]{inputenc}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[vietnamese]{babel}
+
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+% ---------- Giao diện tone Lạnh hiện đại (Ocean Blue WireGuard & Cool Teal IPsec, 0 màu nóng/tía/đen)
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\definecolor{wgblue}{HTML}{0284C7}
+\definecolor{iporange}{HTML}{0D9488}
+\definecolor{slate}{HTML}{0C4A6E}
+\definecolor{rosebg}{HTML}{F0F9FF}
+\setbeamercolor{background canvas}{bg=white}
+\setbeamercolor{structure}{fg=wgblue}
+\setbeamercolor{normal text}{fg=slate}
+\setbeamercolor{frametitle}{fg=wgblue}
+\setbeamercolor{title}{fg=slate}
+\setbeamertemplate{itemize items}{\textendash}
+\setbeamertemplate{enumerate items}[default]
+\setbeamertemplate{footline}{\hfill\footnotesize\color{wgblue!75}\insertframenumber\,/\,\inserttotalframenumber\hspace*{1.5em}\vskip0.6em}
+\colorlet{nhat}{wgblue!45}
+
+\newcommand{\chart}[2]{%
+  \IfFileExists{../vpnlab/results/charts/#1}%
+    {\includegraphics[width=#2]{../vpnlab/results/charts/#1}}%
+    {\IfFileExists{charts/#1}%
+      {\includegraphics[width=#2]{charts/#1}}%
+      {\fbox{\begin{minipage}{#2}\centering\vspace{1.2cm}\color{nhat}\itshape [Biểu đồ: #1]\vspace{1.2cm}\end{minipage}}}}}
+
+\newcommand{\anh}[2]{%
+  \IfFileExists{hinh/#1}%
+    {\includegraphics[width=#2]{hinh/#1}}%
+    {\fbox{\begin{minipage}{#2}\centering\vspace{1.2cm}\color{nhat}\itshape [Wireshark: #1]\vspace{1.2cm}\end{minipage}}}}
+
+\title{Virtual Private Networks:\\ WireGuard và IPsec}
+\subtitle{Mạng máy tính — Phân tích Kiến trúc L3/L4, Mật mã \& Thực nghiệm}
+\author{Họ tên sinh viên -- MSSV}
+\institute{Đại học Bách khoa Hà Nội / Khoa ...}
+\date{\today}
+
+\begin{document}
+
+% =====================================================================
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Nội dung trình bày}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Phần 1 — Nền tảng \& Kiến trúc}
+      \begin{enumerate}
+        \item Bài toán Site-to-Site VPN \& Tunneling
+        \item Phân tầng TCP/IP, Đóng gói \& ARP (\texttt{NOARP})
+        \item Mục tiêu an ninh \& Nền tảng mật mã
+        \item IPsec: AH, ESP, SA/SPD/SAD, IKEv2 (2-RTT)
+        \item WireGuard: Cryptokey Routing, Noise IK (1-RTT)
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Phần 2 — Lab & Thực nghiệm Network}
+      \begin{enumerate}
+        \setcounter{enumi}{5}
+        \item Mô hình Lab Linux Namespaces (Core 5-ns & NAT 6-ns)
+        \item EXP-1 \& EXP-2: Overhead, Leak Check & Routing
+        \item EXP-3 \& EXP-4: NAT-T (\texttt{+8B}), PMTUD & MSS Clamp
+        \item EXP-5: Raw CPU vs. WAN (1-RTT/2-RTT & 100 Mbps)
+        \item EXP-6 & EXP-7: Roaming, Stealth, Rekey, DNS Leak
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{1. Bài toán Site-to-Site VPN: Underlay vs. Overlay}
+  \begin{itemize}
+    \item Hai chi nhánh LAN dùng IP private (\texttt{10.1.0.0/24} và \texttt{10.2.0.0/24}).
+    \item Internet (\textbf{Underlay}) không định tuyến IP private và không tin cậy (dễ nghe lén, giả mạo).
+    \item \textbf{Tunneling + Mật mã = VPN}: Gateway bọc nguyên gói IP gốc (\textbf{Overlay}) vào gói IP public mới.
+  \end{itemize}
+  \vspace{0.6em}
+  \centering
+  \begin{tikzpicture}[o/.style={draw=wgblue!60, minimum height=0.72cm, inner sep=3pt, font=\small}, g/.style={o, fill=wgblue!12}]
+    \node[anchor=east] at (-0.2,1.2) {\small Gói gốc (Inner)};
+    \node[o, minimum width=3.4cm, anchor=west] (ip1) at (0,1.2) {IP 10.1.0.2 $\rightarrow$ 10.2.0.2};
+    \node[o, minimum width=2.2cm, right=0pt of ip1] {TCP / ICMP / Data};
+
+    \node[anchor=east] at (-0.2,0) {\small Sau Tunnel (Outer)};
+    \node[o, minimum width=3.4cm, anchor=west] (ip2) at (0,0) {IP 203.0.113.1 $\rightarrow$ 198.51.100.1};
+    \node[o, minimum width=1.4cm, right=0pt of ip2] (h) {UDP/ESP};
+    \node[g, minimum width=3.2cm, right=0pt of h] (ip3) {Encrypted(Inner IP + Data)};
+    \node[o, minimum width=1.2cm, right=0pt of ip3] {AEAD Tag};
+  \end{tikzpicture}
+  \vspace{0.6em}
+  \raggedright
+  \begin{itemize}
+    \item Khác tunnel thuần (GRE/IP-in-IP): VPN đảm bảo \textbf{Bí mật, Toàn vẹn, Xác thực, Chống phát lại}.
+    \item \textbf{ARP & L3 VPN}: Host chỉ dùng ARP tìm MAC của gateway LAN; bên trong tunnel L3 (\texttt{NOARP}) không mang Ethernet header hay broadcast ARP.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{2. Nền tảng Mật mã học ứng dụng trong VPN}
+  \small
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    \textbf{Mục tiêu / Cơ chế} & \textbf{IPsec (lab: AES-GCM)} & \textbf{WireGuard (cố định)} \\
+    \midrule
+    Mã hoá + Toàn vẹn (AEAD) & \texttt{AES-128-GCM} (hoặc ChaCha20) & \texttt{ChaCha20-Poly1305} \\
+    Trao đổi khoá (ECDH / PFS) & \texttt{ECP256} (IKE\_SA\_INIT + rekey) & \texttt{Curve25519} (rekey mỗi 120s) \\
+    Hàm băm / Dẫn xuất khoá & \texttt{PRF-HMAC-SHA256} & \texttt{BLAKE2s} + \texttt{HKDF} \\
+    Xác thực danh tính & PSK, chứng chỉ X.509, EAP & Public Key 32B (+ PSK tuỳ chọn) \\
+    Chống phát lại (Anti-replay) & Sequence Number 32/64-bit & Counter 64-bit + Timestamp TAI64N \\
+    Chống DoS bắt tay & Cookie IKEv2 & Cookie \texttt{XChaCha20-Poly1305} \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.8em}
+  \begin{itemize}
+    \item \textbf{CRC/Checksum (L2) vs. AEAD Tag}: CRC chỉ phát hiện lỗi bit ngẫu nhiên; AEAD tag dùng khoá bí mật chống kẻ tấn công sửa gói có chủ đích.
+    \item \textbf{Tại sao không chạy VPN trên TCP?} Tránh \textbf{TCP-over-TCP Meltdown} (2 tầng điều khiển tắc nghẽn xung đột khi mất gói).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{3. IPsec: Kiến trúc XFRM, ESP Tunnel & IKEv2 (2-RTT)}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Control Plane (strongSwan) vs. Data Plane (XFRM)}
+      \begin{itemize}
+        \item \textbf{AH (proto 51)}: Chỉ xác thực (phủ cả Outer IP) $\Rightarrow$ \textbf{hỏng qua NAT}.
+        \item \textbf{ESP (proto 50)}: Mã hoá + xác thực, ICV không phủ Outer IP $\Rightarrow$ \textbf{qua NAT được với NAT-T (UDP 4500)}.
+        \item \textbf{SA (1 chiều)}: Định danh bằng SPI; 2 chiều cần 2 SA.
+        \item \textbf{SPD (\texttt{ip xfrm policy})} & \textbf{SAD (\texttt{ip xfrm state})}: Mô hình \textbf{Policy-based}.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \textbf{IKEv2 Handshake: 2-RTT (4 bản tin)}
+      \vspace{0.4em}
+      \begin{tikzpicture}[>=Stealth, font=\scriptsize]
+        \node (A) at (0,0) {\textbf{gwA}}; \node (B) at (5.8,0) {\textbf{gwB}};
+        \draw[nhat] (0,-0.25) -- (0,-3.1); \draw[nhat] (5.8,-0.25) -- (5.8,-3.1);
+        \draw[->, iporange] (0,-0.6) -- node[above]{1. IKE\_SA\_INIT (SA, DH, Ni, NATD)} (5.8,-0.9);
+        \draw[<-, iporange] (0,-1.3) -- node[above]{2. IKE\_SA\_INIT (Chọn SA, DH, Nr)} (5.8,-1.6);
+        \draw[->, iporange] (0,-2.0) -- node[above]{3. IKE\_AUTH (ID, AUTH, TSi/r)} (5.8,-2.3);
+        \draw[<-, iporange] (0,-2.7) -- node[above]{4. IKE\_AUTH (AUTH, CHILD\_SA)} (5.8,-3.0);
+      \end{tikzpicture}
+      \vspace{0.3em}
+      \scriptsize
+      $\Rightarrow$ Tunnel mode giấu toàn bộ Inner IP \texttt{10.x}.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{3b. IPsec: Định dạng gói ESP \& Transport vs. Tunnel Mode}
+  \centering
+  \textbf{\small Định dạng gói ESP (RFC 4303 — AES-GCM):}
+  \vspace{0.3em}
+  \begin{tikzpicture}[o/.style={draw=wgblue!60, minimum height=0.6cm, inner sep=2pt, font=\scriptsize}, g/.style={o, fill=wgblue!12}]
+    \node[o, minimum width=1.4cm] (a) {SPI (4)};
+    \node[o, minimum width=1.4cm, right=0pt of a] (b) {Seq (4)};
+    \node[o, minimum width=1.1cm, right=0pt of b] (c) {IV (8)};
+    \node[g, minimum width=3.2cm, right=0pt of c] (d) {Payload (Inner IP + Data)};
+    \node[g, minimum width=2.2cm, right=0pt of d] (e) {Pad + len + next};
+    \node[o, minimum width=1.4cm, right=0pt of e] (f) {ICV (16)};
+  \end{tikzpicture}
+
+  \vspace{0.9em}
+  \begin{tikzpicture}[o/.style={draw=wgblue!60, minimum height=0.58cm, inner sep=2pt, font=\scriptsize}, g/.style={o, fill=wgblue!12}]
+    \node[anchor=east] at (-0.2,1.1) {\small Gói gốc};
+    \node[o, minimum width=1.5cm, anchor=west] (a1) at (0,1.1) {IP};
+    \node[o, minimum width=1.5cm, right=0pt of a1] (a2) {TCP};
+    \node[o, minimum width=2.0cm, right=0pt of a2] {Dữ liệu};
+
+    \node[anchor=east] at (-0.2,0.35) {\small Transport};
+    \node[o, minimum width=1.5cm, anchor=west] (b1) at (0,0.35) {IP};
+    \node[o, minimum width=1.1cm, right=0pt of b1] (b2) {ESP};
+    \node[g, minimum width=1.5cm, right=0pt of b2] (b3) {TCP};
+    \node[g, minimum width=2.0cm, right=0pt of b3] (b4) {Dữ liệu};
+    \node[o, minimum width=1.1cm, right=0pt of b4] {ICV};
+
+    \node[anchor=east] at (-0.2,-0.4) {\small \textbf{Tunnel}};
+    \node[o, minimum width=1.5cm, anchor=west, fill=iporange!15] (c0) at (0,-0.4) {IP mới};
+    \node[o, minimum width=1.1cm, right=0pt of c0] (c1) {ESP};
+    \node[g, minimum width=1.5cm, right=0pt of c1] (c2) {IP gốc};
+    \node[g, minimum width=1.5cm, right=0pt of c2] (c3) {TCP};
+    \node[g, minimum width=2.0cm, right=0pt of c3] (c4) {Dữ liệu};
+    \node[o, minimum width=1.1cm, right=0pt of c4] {ICV};
+  \end{tikzpicture}
+  \vspace{0.5em}
+  \raggedright\small
+  \begin{itemize}
+    \item \textbf{Transport}: bảo vệ payload giữa 2 host. \textbf{Tunnel (lab dùng)}: bọc nguyên gói gốc, giấu IP \texttt{10.x} giữa 2 gateway.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{4. WireGuard: Route-Based, Cryptokey Routing & 1-RTT}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \begin{itemize}
+        \item Tích hợp trong \textbf{Linux kernel ($\sim$4\,000 dòng)}, không có \textit{cipher agility} (tránh lỗi cấu hình & downgrade attack).
+        \item \textbf{Route-based}: Card ảo \texttt{wg0} (\texttt{POINTOPOINT,NOARP}, MTU \texttt{1420}) nằm thẳng trong \texttt{ip route}.
+        \item \textbf{Cryptokey Routing (\texttt{AllowedIPs})}:
+          \begin{itemize}
+            \item Chiều đi: Bảng định tuyến chọn Peer theo LPM.
+            \item Chiều về: ACL kiểm tra IP nguồn bên trong (chống spoofing).
+          \end{itemize}
+        \item \textbf{Stealth & Roaming}: Không trả lời gói lạ; tự cập nhật Endpoint theo gói hợp lệ mới nhất.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{Noise\_IK Handshake: 1-RTT (2 bản tin)}
+      \vspace{0.5em}
+      \begin{tikzpicture}[>=Stealth, font=\scriptsize]
+        \node (A) at (0,0) {\textbf{gwA}}; \node (B) at (5.4,0) {\textbf{gwB}};
+        \draw[nhat] (0,-0.25) -- (0,-2.8); \draw[nhat] (5.4,-0.25) -- (5.4,-2.8);
+        \draw[->, wgblue] (0,-0.7) -- node[above]{1. Type 1 Init (148B, mac1/2)} (5.4,-1.05);
+        \draw[<-, wgblue] (0,-1.55) -- node[above]{2. Type 2 Resp (92B, mac1/2)} (5.4,-1.9);
+        \draw[<->, thick] (0,-2.45) -- node[above]{3. Type 4 Data (ngay lập tức)} (5.4,-2.45);
+      \end{tikzpicture}
+      \vspace{0.4em}
+      \scriptsize
+      $\Rightarrow$ Tự động rekey mỗi 120s; overhead IPv4: \texttt{60B + pad(16)}.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{5. Mô hình Thực nghiệm: Linux Network Namespaces}
+  \centering
+  \begin{tikzpicture}[scale=0.88, transform shape, n/.style={draw, rounded corners=2pt, minimum width=1.4cm, minimum height=0.7cm, font=\small\bfseries}, ip/.style={font=\scriptsize, color=slate}]
+    \node[n] (hA) at (0,0) {hostA};
+    \node[n, fill=wgblue!10] (gA) at (2.8,0) {gwA};
+    \node[n, dashed] (nA) at (5.4,1.35) {natA (EXP-3)};
+    \node[n, fill=black!8] (in) at (6.5,0) {inet};
+    \node[n, fill=iporange!10] (gB) at (10.2,0) {gwB};
+    \node[n] (hB) at (13,0) {hostB};
+    \draw (hA) -- (gA) -- (in) -- (gB) -- (hB);
+    \draw[dashed] (gA) -- (nA) -- (in);
+    \node[ip, below=2pt of hA] {10.1.0.2};
+    \node[ip, below=2pt of gA, align=center] {10.1.0.1\\203.0.113.1};
+    \node[ip, below=2pt of in, align=center] {203.0.113.254\\.100.254};
+    \node[ip, below=2pt of gB, align=center] {198.51.100.1\\10.2.0.1};
+    \node[ip, below=2pt of hB] {10.2.0.2};
+    \draw[thick, wgblue] (2.8,-1.1) -- node[below, font=\scriptsize\bfseries]{VPN Tunnel (WG / IPsec) + tc WAN Shaper trên inet} (10.2,-1.1);
+  \end{tikzpicture}
+  \vspace{0.8em}
+  \raggedright
+  \small
+  \begin{itemize}
+    \item \textbf{Môi trường đo thật}: Ubuntu 26.04 LTS (Kernel \texttt{7.0.0-30}), 4 vCPU (\texttt{AMD Ryzen 7 7840H}, \texttt{AES-NI: YES}).
+    \item \textbf{Core Mode (5 ns)}: \texttt{inet} chỉ biết IP public $\Rightarrow$ chưa có VPN thì \texttt{hostA} không ping được \texttt{hostB}.
+    \item \textbf{NAT Mode (6 ns, EXP-3)}: Chèn router \texttt{natA} (\texttt{iptables MASQUERADE} + \texttt{conntrack}) giữa \texttt{gwA} và \texttt{inet}.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{6. EXP-1: Bằng chứng Wireshark trên đường Internet (\texttt{inet})}
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}\centering
+      \textbf{\scriptsize Baseline (Plaintext)}\\[0.2em]
+      \anh{ws_real_baseline.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.32\textwidth}\centering
+      \textbf{\scriptsize WireGuard (UDP 51820)}\\[0.2em]
+      \anh{ws_real_wg.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.32\textwidth}\centering
+      \textbf{\scriptsize IPsec ESP (Proto 50)}\\[0.2em]
+      \anh{ws_real_ipsec.png}{\linewidth}
+    \end{column}
+  \end{columns}
+  \vspace{0.5em}
+  \raggedright\small
+  \begin{itemize}
+    \item \textbf{Baseline}: Lộ hoàn toàn IP nội bộ \texttt{10.1.0.2 $\rightarrow$ 10.2.0.2} & nội dung ICMP (\texttt{1038 B} trên dây = \texttt{1024 B} IP + \texttt{14 B} Eth).
+    \item \textbf{WireGuard & IPsec}: Chỉ thấy IP public của gateway và payload mã hoá (\textbf{0 gói rò rỉ}).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{6b. EXP-1: Encapsulation Overhead \& Hiệu suất (Số liệu thật)}
+  \begin{columns}[c]
+    \begin{column}{0.54\textwidth}
+      \centering
+      \chart{01_overhead_breakdown.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \small
+      \begin{tabular}{lccc}
+        \toprule
+        \textbf{Inner} & \textbf{WG} & \textbf{IPsec} & \textbf{NAT-T} \\
+        \midrule
+        84 B   & +72 B (53.9\%) & +56 B (60.0\%) & — \\
+        528 B  & +60 B (89.8\%) & +56 B (90.4\%) & — \\
+        1024 B & +60 B (94.5\%) & +56 B (94.8\%) & \textbf{+64 B} \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.7em}
+      \begin{itemize}
+        \item \textbf{Sai số 0 byte} so với lý thuyết ở cả 9/9 mức đo.
+        \item Gói nhỏ (84B): WG tốn thêm \texttt{12B} pad lên bội 16 + \texttt{8B} UDP.
+        \item \textbf{Leak Check trên \texttt{inet}}: Baseline lộ \textbf{18} gói ICMP; WG & IPsec = \textbf{0 gói rò rỉ}.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{7. EXP-2: Kiến trúc Định tuyến & Độ phức tạp Cấu hình}
+  \centering
+  \small
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    \textbf{Tiêu chí Network / Vận hành} & \textbf{WireGuard (\texttt{wg0.conf})} & \textbf{IPsec (\texttt{swanctl.conf})} \\
+    \midrule
+    Mô hình L3 & \textbf{Route-based} (\texttt{10.2.0.0/24 dev wg0}) & \textbf{Policy-based} (XFRM SPD/SAD + table 220) \\
+    Interface ảo & \texttt{wg0} (\texttt{POINTOPOINT,NOARP}, MTU 1420) & Không có interface riêng \\
+    Số dòng cấu hình (gwA) & \textbf{8 dòng} (9 tổng) & \textbf{33 dòng} (34 tổng) \\
+    Tiến trình nền (User-space) & \textbf{0 daemon} (100\% kernel) & \textbf{1 daemon} (\texttt{charon} + VICI socket) \\
+    Công cụ gỡ lỗi & \texttt{wg show}, \texttt{ip route} & \texttt{swanctl --list-sas}, \texttt{ip xfrm policy/state} \\
+    \bottomrule
+  \end{tabular}
+  \vspace{1em}
+  \raggedright
+  \begin{itemize}
+    \item \textbf{WireGuard}: Đơn giản hoá tối đa — một trường \texttt{AllowedIPs} thay thế cả bảng định tuyến nội bộ lẫn chính sách SPD/PAD của IPsec.
+    \item \textbf{IPsec}: Linh hoạt cho doanh nghiệp, nhưng 2 đầu phải khớp chặt \texttt{proposals}, \texttt{ID}, \texttt{Traffic Selectors}.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}[fragile]{7b. So sánh trực tiếp File Cấu hình (\texttt{gwA})}
+  \begin{columns}[T]
+    \begin{column}{0.43\textwidth}
+      \textbf{\color{wgblue}WireGuard (\texttt{wg0.conf} — 8 dòng)}
+\scriptsize
+\begin{verbatim}
+[Interface]
+PrivateKey = <private_key_gwA>
+Address    = 10.255.0.1/30
+ListenPort = 51820
+
+[Peer]
+PublicKey  = <public_key_gwB>
+Endpoint   = 198.51.100.1:51820
+AllowedIPs = 10.2.0.0/24, 10.255.0.2/32
+\end{verbatim}
+      \footnotesize $\Rightarrow$ Bật bằng 1 lệnh: \texttt{wg-quick up wg0.conf}.
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \textbf{\color{iporange}IPsec (\texttt{swanctl.conf} — 33 dòng)}
+\scriptsize
+\begin{verbatim}
+connections {
+  site-to-site {
+    version = 2; mobike = yes
+    local_addrs = 203.0.113.1; remote_addrs = 198.51.100.1
+    proposals = aes128gcm16-prfsha256-ecp256
+    local { auth = psk; id = gwA.lab }
+    remote { auth = psk; id = gwB.lab }
+    children {
+      lan-to-lan {
+        mode = tunnel; start_action = trap
+        local_ts = 10.1.0.0/24; remote_ts = 10.2.0.0/24
+        esp_proposals = aes128gcm16-ecp256
+} } } }
+secrets { ike-lab { id-a=gwA.lab; id-b=gwB.lab; secret="..." } }
+\end{verbatim}
+      \footnotesize $\Rightarrow$ Cần chạy \texttt{charon} $\rightarrow$ \texttt{--load-all} $\rightarrow$ \texttt{--initiate}.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{8. EXP-3: Dynamic NAT / PAT Traversal (Ch. 4)}
+  \centering
+  \small
+  \begin{tabular}{@{}lllll@{}}
+    \toprule
+    \textbf{Kịch bản qua \texttt{natA}} & \textbf{Giao thức / Port} & \textbf{Kết quả} & \textbf{Overhead (1024B)} & \textbf{Cơ chế thực tế} \\
+    \midrule
+    \textbf{3A. WireGuard} & UDP \texttt{51820} & \textbf{Hoạt động} & +60 B (+0B thêm) & \texttt{gwB} tự học \texttt{203.0.113.1:51820} \\
+    \textbf{3B. IPsec ESP} & \texttt{espinudp} UDP \texttt{4500} & \textbf{Hoạt động} & \textbf{+64 B (+8B UDP)} & Tự phát hiện NAT \& bật NAT-T \\
+    \textbf{3C. IPsec AH}  & AH (IP proto \texttt{51}) & \textbf{Thất bại} & — & NAT sửa Outer IP $\Rightarrow$ sai ICV \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.9em}
+  \raggedright
+  \begin{itemize}
+    \item Bảng \texttt{conntrack} trên \texttt{natA} chứng minh ánh xạ \texttt{Inside 192.168.100.2:4500 $\leftrightarrow$ Outside 203.0.113.1:4500} (\texttt{[ASSURED]}).
+    \item \textbf{Ghi chú thực nghiệm}: Với WG qua NAT, \texttt{hostA} ping thành công \textbf{4/4 gói} (0\% loss), \texttt{outer = 1084 B (+60 B)}, \texttt{conntrack [ASSURED]} và \texttt{gwB wg show} xác nhận học endpoint \texttt{203.0.113.1:51820} (\texttt{4.30 KiB} nhận / \texttt{4.21 KiB} gửi).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{9. EXP-4: Path MTU Discovery, Black Hole \& TCP MSS Clamping}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{4A. Quét Path MTU (\texttt{ping -M do})}
+      \small
+      \begin{tabular}{@{}lccc@{}}
+        \toprule
+        \textbf{Inner IP} & \textbf{Base} & \textbf{WG} & \textbf{IPsec} \\
+        \midrule
+        1500 B & Pass & \textbf{Fail} (1420) & \textbf{Fail} (1446) \\
+        1448 B & Pass & \textbf{Fail} (1420) & \textbf{Fail} (1446) \\
+        1420 B & Pass & Pass & Pass \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.5em}
+      \begin{itemize}
+        \item Bắt được bản tin \textbf{ICMP Type 3 Code 4} (\texttt{Next-Hop MTU = 1420}) trên \texttt{gA-lan}.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{4B. Tái hiện MTU Black Hole \& Khắc phục}
+      \small
+      \begin{itemize}
+        \item Chặn ICMP Frag-Needed trên \texttt{gwA}:
+          \begin{itemize}
+            \item \texttt{ping -s 56}: \textbf{PASS}
+            \item TCP SYN MSS = \texttt{1460} $\Rightarrow$ \texttt{iperf3} = \textbf{0.00 Mbps} (treo hoàn toàn!)
+          \end{itemize}
+        \item Bật \texttt{TCPMSS --clamp-mss-to-pmtu}:
+          \begin{itemize}
+            \item TCP SYN MSS giảm \texttt{1460 $\rightarrow$ 1380}
+            \item \texttt{iperf3} khôi phục lên \textbf{655.28 Mbps}!
+          \end{itemize}
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{10. EXP-5A: Raw CPU Throughput \& Same-Cipher Comparison}
+  \begin{columns}[c]
+    \begin{column}{0.56\textwidth}
+      \centering
+      \chart{02_throughput_raw.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \small
+      \begin{tabular}{@{}lcc@{}}
+        \toprule
+        \textbf{Chế độ} & \textbf{P=1 (Mbps)} & \textbf{P=4 (Mbps)} \\
+        \midrule
+        Baseline & 11\,354 & 31\,833 \\
+        \color{wgblue}\textbf{WireGuard} & \color{wgblue}\textbf{773.4} & 796.9 \\
+        \color{iporange}\textbf{IPsec AES-GCM} & 509.4 & \color{iporange}\textbf{1\,259.2} \\
+        IPsec ChaCha20 & 409.8 & 1\,056.3 \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.6em}
+      \begin{itemize}
+        \item \textbf{Cùng thuật toán ChaCha20 (P=1)}: WireGuard nhanh hơn IPsec \textbf{1.89$\times$} (773 vs 410 Mbps) nhờ stack nhẹ.
+        \item \textbf{Đa luồng (P=4)}: IPsec XFRM tận dụng AES-NI + đa luồng tốt trong VM (1\,259 Mbps).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{11. EXP-5B: Control-Plane Handshake Latency (1-RTT vs. 2-RTT)}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \centering
+      \chart{03_wan_handshake_rtt.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \small
+      \begin{itemize}
+        \item Giả lập WAN trên \texttt{inet} với \texttt{netem delay 20ms} mỗi chiều $\Rightarrow$ \textbf{Base RTT = 41.28 ms}.
+        \item \textbf{WireGuard (Noise IK)}: \textbf{42.46 $\pm$ 0.49 ms} (2 bản tin = \textbf{1-RTT}).
+        \item \textbf{IPsec (IKEv2)}: \textbf{94.74 $\pm$ 0.72 ms} (4 bản tin = \textbf{2-RTT}).
+        \item $\Rightarrow$ WireGuard dựng tunnel \textbf{nhanh hơn 2.23$\times$}, rất có lợi cho kết nối di động.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{12. EXP-5C: WAN Goodput vs. Bandwidth (100 Mbps, 40 ms RTT)}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \centering
+      \chart{04_wan_goodput_efficiency.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \small
+      \begin{itemize}
+        \item \textbf{WAN sạch (0\% loss)}:
+          \begin{itemize}
+            \item Baseline: \textbf{93.06 Mbps}
+            \item IPsec: \textbf{88.60 Mbps}
+            \item WireGuard: \textbf{88.28 Mbps}
+          \end{itemize}
+          $\Rightarrow$ Hụt $\sim$4.5\% khớp đúng chi phí header overhead!
+        \item \textbf{WAN có nhiễu (0.5\% loss)}: TCP Congestion Control kéo cả 3 về \textbf{5.7--8.7 Mbps} (dao động lớn ở $n=3$, khoảng chồng lấn $\Rightarrow$ không kết luận WG hay IPsec nhanh hơn).
+        \item Trên đường truyền WAN thật, băng thông mạng mới là nút cổ chai, không phải CPU.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{13. EXP-6 & EXP-7: Roaming, Bảo mật thực chiến \& DNS Leak}
+  \small
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    \textbf{Thí nghiệm} & \textbf{WireGuard} & \textbf{IPsec} & \textbf{Ý nghĩa Network / Security} \\
+    \midrule
+    \textbf{EXP-6 Roaming} & \textbf{2.5\% loss} (39/40) & 75\% loss (10/40, no-MOBIKE) & WG tự đổi Endpoint theo gói hợp lệ \\
+    \textbf{7A. Stealth Scan} & \textbf{0 phản hồi} (51820) & 2 phản hồi (UDP 500) & WG miễn nhiễm port scan \\
+    \textbf{7B. Live Rekey (PFS)} & Tự động mỗi 120s & \texttt{swanctl --rekey} đổi SPI & Đổi khoá nóng, 0 rớt ping \\
+    \textbf{7C. Anti-Spoof ACL} & Chặn \texttt{10.99.0.2} & Chặn \texttt{10.99.0.2} & \texttt{AllowedIPs} \& SPD đều chặn tốt \\
+    \textbf{7D. DNS Leak (UDP 53)} & \multicolumn{2}{l}{Split-tunnel lộ \textbf{3 gói DNS plaintext} $\rightarrow$ Qua tunnel = \textbf{0 gói}} & Minh hoạ bảo vệ tầng Ứng dụng (Lec. 9) \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{13b. Bằng chứng Wireshark: NAT-T (UDP 4500) \& PMTUD (MTU 1420)}
+  \begin{columns}[c]
+    \begin{column}{0.49\textwidth}\centering
+      \textbf{\scriptsize EXP-3B: IPsec NAT-T (\texttt{udp.port == 4500}, 1102B frame)}\\[0.2em]
+      \anh{ws_real_natt.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.49\textwidth}\centering
+      \textbf{\scriptsize EXP-4A: ICMP Type 3 Code 4 (Frag Needed)}\\[0.2em]
+      \anh{ws_real_pmtud.png}{\linewidth}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{13c. Bằng chứng Wireshark: Split-Tunnel DNS Leak vs. Tunnelled DNS}
+  \begin{columns}[c]
+    \begin{column}{0.49\textwidth}\centering
+      \textbf{\scriptsize Split-Tunnel: lộ \texttt{vpnlab.hust.test} (UDP 53)}\\[0.2em]
+      \anh{ws_real_dns_leak.png}{\linewidth}
+    \end{column}
+    \begin{column}{0.49\textwidth}\centering
+      \textbf{\scriptsize Qua Tunnel: chỉ thấy WireGuard (0 gói DNS)}\\[0.2em]
+      \anh{ws_real_dns_tunnel.png}{\linewidth}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{14. Kết luận \& Khuyến nghị lựa chọn}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{wgblue}Chọn WireGuard khi:}
+      \begin{itemize}
+        \item Hạ tầng Linux/Cloud hiện đại, mesh VPN (Tailscale/Netmaker).
+        \item Cần cấu hình tối giản (8 dòng), ít lỗi vận hành.
+        \item Thiết bị không có AES-NI, thiết bị di động cần \textbf{1-RTT} & \textbf{Roaming} mượt.
+        \item Ưu tiên khả năng \textit{stealth} trước quét cổng.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{iporange}Chọn IPsec (IKEv2 + ESP) khi:}
+      \begin{itemize}
+        \item Kết nối thiết bị mạng doanh nghiệp (Cisco, Juniper, FortiGate) hoặc AWS/Azure VPN.
+        \item Cần chuẩn IETF/FIPS, xác thực bằng \textbf{PKI/X.509} hoặc \textbf{EAP}.
+        \item Mạng chặn UDP: IPsec linh hoạt (dù qua NAT cần NAT-T UDP 4500, tránh dùng AH).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{1em}
+  \centering
+  \textbf{Tổng kết:} Cả hai đều bảo vệ hoàn hảo L3/L4 (0 gói rò rỉ); khác biệt quyết định nằm ở \textbf{kiến trúc Control Plane (1-RTT vs 2-RTT)}, \textbf{Route-based vs Policy-based}, và \textbf{tương tác NAT/MTU}.
+\end{frame}
+
+% =====================================================================
+\begin{frame}
+  \centering
+  \vfill
+  {\Huge Cảm ơn thầy cô và các bạn!}\\[1em]
+  {\Large Hỏi \& Đáp (Q\&A)}
+  \vfill
+\end{frame}
+
+% =====================================================================
+\appendix
+\begin{frame}[fragile]{Dự phòng: Output thực tế từ Terminal (\texttt{wg show} \& \texttt{swanctl})}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{wgblue}WireGuard (\texttt{ip netns exec gwA wg show})}
+\scriptsize
+\begin{verbatim}
+interface: wg0
+  public key: pcgnMMD72QM/QUiKvOOxOqOkTxyKF...
+  listening port: 51820
+peer: URXp5gDLlDzhjc1efi9tC/w2iZ132h443g58...
+  endpoint: 198.51.100.1:51820
+  allowed ips: 10.2.0.0/24, 10.255.0.2/32
+  latest handshake: 3 seconds ago
+  transfer: 476 B received, 532 B sent
+\end{verbatim}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \textbf{\color{iporange}IPsec (\texttt{swanctl --list-sas} \& \texttt{xfrm})}
+\scriptsize
+\begin{verbatim}
+site-to-site: #1, ESTABLISHED, IKEv2
+  local  'gwA.lab' @ 203.0.113.1[4500]
+  remote 'gwB.lab' @ 198.51.100.1[4500]
+  AES_GCM_16-128/PRF_HMAC_SHA2_256/ECP_256
+  lan-to-lan: #2, INSTALLED, TUNNEL, ESP
+    in  cb199a86, 252 bytes, 3 packets
+    out c8af83f6, 252 bytes, 3 packets
+    local 10.1.0.0/24 === remote 10.2.0.0/24
+\end{verbatim}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

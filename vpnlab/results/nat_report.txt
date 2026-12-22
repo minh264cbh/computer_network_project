@@ -1,0 +1,120 @@
+======================================================================
+[EXP-3A] WIREGUARD OVER DYNAMIC NAT/PAT
+======================================================================
+Ping (1024B inner): yes | Outer IP len: 1084B | Overhead: +60B (expected +60B)
+--- hostA ping -c 4 -W 2 -s 996 10.2.0.2 ---
+PING 10.2.0.2 (10.2.0.2) 996(1024) bytes of data.
+1004 bytes from 10.2.0.2: icmp_seq=1 ttl=62 time=2.73 ms
+1004 bytes from 10.2.0.2: icmp_seq=2 ttl=62 time=1.62 ms
+1004 bytes from 10.2.0.2: icmp_seq=3 ttl=62 time=1.75 ms
+1004 bytes from 10.2.0.2: icmp_seq=4 ttl=62 time=1.39 ms
+
+--- 10.2.0.2 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3007ms
+rtt min/avg/max/mdev = 1.385/1.870/2.731/0.513 ms
+--- natA conntrack table (Inside IP:Port <-> Outside IP:Port) ---
+udp      17 119 src=192.168.100.2 dst=198.51.100.1 sport=51820 dport=51820 src=198.51.100.1 dst=203.0.113.1 sport=51820 dport=51820 [ASSURED] mark=0 use=1
+--- gwB wg show (dynamically learned NATed endpoint of gwA) ---
+interface: wg0
+  public key: URXp5gDLlDzhjc1efi9tC/w2iZ132h443g58M8OoLzQ=
+  private key: (hidden)
+  listening port: 51820
+
+peer: pcgnMMD72QM/QUiKvOOxOqOkTxyKF+FuCbLZnARn+yQ=
+  endpoint: 203.0.113.1:51820
+  allowed ips: 10.1.0.0/24, 10.255.0.1/32
+  latest handshake: 5 seconds ago
+  transfer: 4.30 KiB received, 4.21 KiB sent
+
+======================================================================
+[EXP-3B] IPSEC ESP OVER DYNAMIC NAT/PAT (NAT-T UDP 4500)
+======================================================================
+Ping (1024B inner): yes | Outer IP len: 1088B | Overhead: +64B (expected +64B = +56B ESP + 8B UDP)
+--- natA conntrack table (UDP 500 -> UDP 4500) ---
+udp      17 27 src=192.168.100.2 dst=198.51.100.1 sport=500 dport=500 src=198.51.100.1 dst=203.0.113.1 sport=500 dport=500 mark=0 use=1
+udp      17 119 src=192.168.100.2 dst=198.51.100.1 sport=4500 dport=4500 src=198.51.100.1 dst=203.0.113.1 sport=4500 dport=4500 [ASSURED] mark=0 use=1
+--- gwA ip xfrm state (note: encap espinudp 4500) ---
+src 192.168.100.2 dst 198.51.100.1
+	proto esp spi 0xc3fd4a09 reqid 1 mode tunnel
+	replay-window 0 flag af-unspec
+	aead rfc4106(gcm(aes)) 0xe71c9e4a4b8baa81516d042104e8a562e80f97c9 128
+	encap type espinudp sport 4500 dport 4500 addr 0.0.0.0
+	lastused 2026-12-21 10:45:50
+	anti-replay context: seq 0x0, oseq 0x3, bitmap 0x00000000
+	dir out
+src 198.51.100.1 dst 192.168.100.2
+	proto esp spi 0xc30af5f1 reqid 1 mode tunnel
+	replay-window 32 flag af-unspec
+	aead rfc4106(gcm(aes)) 0xfd29ae8aafa62b2101931cdc4d6494527e93455f 128
+	encap type espinudp sport 4500 dport 4500 addr 0.0.0.0
+	lastused 2026-12-21 10:45:50
+	anti-replay context: seq 0x3, oseq 0x0, bitmap 0x00000007
+	dir in
+--- gwA swanctl --list-sas ---
+plugin 'test-vectors': failed to load - test_vectors_plugin_create not found and no plugin file available
+plugin 'ldap': failed to load - ldap_plugin_create not found and no plugin file available
+plugin 'pkcs11': failed to load - pkcs11_plugin_create not found and no plugin file available
+plugin 'aes': failed to load - aes_plugin_create not found and no plugin file available
+plugin 'rc2': failed to load - rc2_plugin_create not found and no plugin file available
+plugin 'sha2': failed to load - sha2_plugin_create not found and no plugin file available
+plugin 'sha1': failed to load - sha1_plugin_create not found and no plugin file available
+plugin 'md5': failed to load - md5_plugin_create not found and no plugin file available
+plugin 'mgf1': failed to load - mgf1_plugin_create not found and no plugin file available
+plugin 'rdrand': failed to load - rdrand_plugin_create not found and no plugin file available
+plugin 'pkcs12': failed to load - pkcs12_plugin_create not found and no plugin file available
+plugin 'pgp': failed to load - pgp_plugin_create not found and no plugin file available
+plugin 'gcrypt': failed to load - gcrypt_plugin_create not found and no plugin file available
+plugin 'af-alg': failed to load - af_alg_plugin_create not found and no plugin file available
+plugin 'fips-prf': failed to load - fips_prf_plugin_create not found and no plugin file available
+plugin 'gmp': failed to load - gmp_plugin_create not found and no plugin file available
+plugin 'curve25519': failed to load - curve25519_plugin_create not found and no plugin file available
+plugin 'chapoly': failed to load - chapoly_plugin_create not found and no plugin file available
+plugin 'xcbc': failed to load - xcbc_plugin_create not found and no plugin file available
+plugin 'cmac': failed to load - cmac_plugin_create not found and no plugin file available
+plugin 'hmac': failed to load - hmac_plugin_create not found and no plugin file available
+plugin 'kdf': failed to load - kdf_plugin_create not found and no plugin file available
+plugin 'ctr': failed to load - ctr_plugin_create not found and no plugin file available
+plugin 'ccm': failed to load - ccm_plugin_create not found and no plugin file available
+plugin 'curl': failed to load - curl_plugin_create not found and no plugin file available
+site-to-site: #1, ESTABLISHED, IKEv2, 33c2ad4c814e3a2d_i* 9c86d68358f77524_r
+  local  'gwA.lab' @ 192.168.100.2[4500]
+  remote 'gwB.lab' @ 198.51.100.1[4500]
+  AES_GCM_16-128/PRF_HMAC_SHA2_256/ECP_256
+  established 3s ago, rekeying in 13953s
+  lan-to-lan: #2, reqid 1, INSTALLED, TUNNEL-in-UDP, ESP:AES_GCM_16-128
+    installed 3s ago, rekeying in 3455s, expires in 3957s
+    in  c30af5f1,   3072 bytes,     3 packets,     1s ago
+    out c3fd4a09,   3072 bytes,     3 packets,     1s ago
+    local  10.1.0.0/24
+    remote 10.2.0.0/24
+
+======================================================================
+[EXP-3C] IPSEC AH OVER DYNAMIC NAT/PAT (EXPECTED FAILURE)
+======================================================================
+Ping: no (expected: no — AH ICV covers outer IP header, broken by NAT)
+--- natA conntrack table ---
+udp      17 26 src=192.168.100.2 dst=198.51.100.1 sport=500 dport=500 src=198.51.100.1 dst=203.0.113.1 sport=500 dport=500 mark=0 use=1
+udp      17 26 src=192.168.100.2 dst=198.51.100.1 sport=4500 dport=4500 src=198.51.100.1 dst=203.0.113.1 sport=4500 dport=4500 mark=0 use=1
+--- gwB xfrm state stats ---
+--- charon-gwB.log (last 20 lines) ---
+10:45:57 11[CFG] selected proposal: AH:HMAC_SHA2_256_128/NO_EXT_SEQ
+10:45:57 11[KNL] received netlink error: AH is not compatible with encapsulation (22)
+10:45:57 11[KNL] unable to add SAD entry with SPI c7b22238 (FAILED)
+10:45:57 11[KNL] received netlink error: AH is not compatible with encapsulation (22)
+10:45:57 11[KNL] unable to add SAD entry with SPI c0fb1750 (FAILED)
+10:45:57 11[IKE] unable to install inbound and outbound IPsec SA (SAD) in kernel
+10:45:57 11[IKE] failed to establish CHILD_SA, keeping IKE_SA
+10:45:57 11[KNL] deleting policy 10.1.0.0/24 === 10.2.0.0/24 in failed, not found
+10:45:57 11[KNL] deleting policy 10.1.0.0/24 === 10.2.0.0/24 fwd failed, not found
+10:45:57 11[ENC] generating IKE_AUTH response 1 [ N(NO_PROP) ]
+10:45:57 11[NET] sending packet: from 198.51.100.1[4500] to 203.0.113.1[4500] (65 bytes)
+10:45:57 14[NET] received packet: from 203.0.113.1[4500] to 198.51.100.1[4500] (65 bytes)
+10:45:57 14[ENC] parsed INFORMATIONAL request 2 [ N(AUTH_FAILED) ]
+10:45:57 14[IKE] received DELETE for IKE_SA site-to-site[2]
+10:45:57 14[IKE] deleting IKE_SA site-to-site[2] between 198.51.100.1[gwB.lab]...203.0.113.1[gwA.lab]
+10:45:57 14[IKE] IKE_SA site-to-site[2] state change: ESTABLISHED => DELETING
+10:45:57 14[IKE] IKE_SA deleted
+10:45:57 14[ENC] generating INFORMATIONAL response 2 [ ]
+10:45:57 14[NET] sending packet: from 198.51.100.1[4500] to 203.0.113.1[4500] (57 bytes)
+10:45:57 14[IKE] IKE_SA site-to-site[2] state change: DELETING => DESTROYING
+

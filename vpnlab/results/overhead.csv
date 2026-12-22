@@ -1,0 +1,10 @@
+scenario,ping_payload,inner_ip_len,outer_ip_len,overhead_bytes,theoretical_overhead,efficiency_pct,plaintext_icmp_leaks
+baseline,56,84,84,0,0,100.00,18
+baseline,500,528,528,0,0,100.00,18
+baseline,996,1024,1024,0,0,100.00,18
+wg,56,84,156,72,72,53.85,0
+wg,500,528,588,60,60,89.80,0
+wg,996,1024,1084,60,60,94.46,0
+ipsec,56,84,140,56,56,60.00,0
+ipsec,500,528,584,56,56,90.41,0
+ipsec,996,1024,1080,56,56,94.81,0

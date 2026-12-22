@@ -1,0 +1,7 @@
+vpn,base_rtt_ms,run,handshake_ms,packets_before_data,theoretical_rtts
+wg,41.278,1,42.96,2,1
+ipsec,41.278,1,95.42,4,2
+wg,41.278,2,42.42,2,1
+ipsec,41.278,2,93.99,4,2
+wg,41.278,3,41.99,2,1
+ipsec,41.278,3,94.81,4,2

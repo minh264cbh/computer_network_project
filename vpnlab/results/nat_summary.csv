@@ -1,0 +1,4 @@
+case_name,vpn,nat_active,transport_proto,dst_port,ping_success,inner_ip_len,outer_ip_len,overhead_bytes,conntrack_entries
+3A_wg_nat,wg,yes,udp,51820,yes,1024,1084,60,1
+3B_ipsec_natt,ipsec-esp,yes,udp-espinudp,4500,yes,1024,1088,64,2
+3C_ipsec_ah,ipsec-ah,yes,ah-proto-51,0,no,84,0,0,2

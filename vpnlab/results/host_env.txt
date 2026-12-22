@@ -1,0 +1,9 @@
+=== VPN Lab Host Environment ===
+Date        : 2026-12-21T09:25:35+00:00
+Kernel      : 7.0.0-30-generic
+vCPUs       : 4
+CPU Model   : AMD Ryzen 7 7840H w/ Radeon 780M Graphics
+AES-NI      : YES
+WireGuard   : wireguard-tools v1.0.20250521 - https://git.zx2c4.com/wireguard-tools/
+strongSwan  : strongSwan swanctl 6.0.4
+iperf3      : iperf 3.20 (cJSON 1.7.15)
